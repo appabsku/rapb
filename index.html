@@ -396,7 +396,13 @@
       return { name: label, tengah: value };
     });
     // baris akun (berkode rekening) di PDF yang tidak masuk ke label manapun
-    const unmapped = bebanRawRows.filter(r => r.hasCode && !r.isHeader && !matched.has(r));
+    // (akun anak yang subtotal induknya sudah terbaca tidak dianggap terlewat)
+    const unmapped = [];
+    let lastHeader = null;
+    bebanRawRows.forEach(r => {
+      if (r.isHeader) { lastHeader = r; return; }
+      if (r.hasCode && !matched.has(r) && !(lastHeader && matched.has(lastHeader))) unmapped.push(r);
+    });
     return { list, unmapped };
   }
 
@@ -483,10 +489,22 @@
 
   function renderUnmapped(unmapped) {
     if (!unmapped.length) { unmappedEl.classList.add('hidden'); unmappedEl.innerHTML = ''; return; }
-    unmappedEl.innerHTML = '<b>Akun di PDF yang belum terbaca ke tabel Beban (' + unmapped.length + '):</b><br>' +
-      unmapped.map(r => '• ' + escapeHtml(r.name) + ' — ' + fmtID(r.tengah)).join('<br>') +
-      '<br><i>Tambahkan ke BEBAN_TARGET_MAP agar ikut terbaca.</i>';
+    unmappedEl.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
+        '<b>Akun di PDF yang belum terbaca ke tabel Beban (' + unmapped.length + ')</b>' +
+        '<button type="button" class="secondary" id="toggleUnmapped">Sembunyikan</button>' +
+      '</div>' +
+      '<div id="unmappedList" style="margin-top:8px;">' +
+        unmapped.map(r => '• ' + escapeHtml(r.name) + ' — ' + fmtID(r.tengah)).join('<br>') +
+        '<br><i>Tambahkan ke BEBAN_TARGET_MAP agar ikut terbaca.</i>' +
+      '</div>';
     unmappedEl.classList.remove('hidden');
+    document.getElementById('toggleUnmapped').addEventListener('click', e => {
+      const list = document.getElementById('unmappedList');
+      const hide = !list.classList.contains('hidden');
+      list.classList.toggle('hidden', hide);
+      e.target.textContent = hide ? 'Tampilkan' : 'Sembunyikan';
+    });
   }
 
   document.getElementById('copyPendapatan').addEventListener('click', async () => {
