@@ -113,6 +113,8 @@
   .hidden{display:none;}
   .note{font-size:11.5px; color:var(--muted); margin-top:10px; line-height:1.5;}
   code{background:#eef3f0; padding:1px 5px; border-radius:4px; font-size:11px;}
+  .warn{margin-top:12px; padding:10px 12px; border:1px solid var(--emas); background:#fff8e6; border-radius:8px; font-size:12.5px; line-height:1.5; color:var(--teks);}
+  .warn b{color:var(--biru-tua);}
 </style>
 </head>
 <body>
@@ -143,6 +145,7 @@
     </label>
     <button id="run" disabled>Proses PDF</button>
     <div id="status"></div>
+    <div id="unmapped" class="warn hidden"></div>
   </div>
 
   <div class="card hidden" id="cardPendapatan">
@@ -192,6 +195,7 @@
   const drop = document.getElementById('drop');
   const runBtn = document.getElementById('run');
   const statusEl = document.getElementById('status');
+  const unmappedEl = document.getElementById('unmapped');
   const filenameEl = document.getElementById('filename');
   let selectedFile = null;
   let lastPendapatan = null; // ordered array for copy
@@ -216,6 +220,7 @@
       filenameEl.textContent = ''; runBtn.disabled = true; selectedFile = null; return;
     }
     selectedFile = f; filenameEl.textContent = f.name; statusEl.textContent = ''; runBtn.disabled = false;
+    unmappedEl.classList.add('hidden');
   }
 
   function showToast(msg) {
@@ -263,7 +268,7 @@
     return allLines;
   }
 
-  // ---------- baris teks -> {name, kiri, tengah, kanan, idx} ----------
+  // ---------- baris teks -> {name, kiri, tengah, kanan, idx, hasCode, isHeader} ----------
   function parseRows(allLines) {
     const MONEY_RE = /-?\d{1,3}(?:\.\d{3})*,\d{2}/g;
     const rows = [];
@@ -271,6 +276,8 @@
       const moneyMatches = line.match(MONEY_RE);
       if (!moneyMatches || moneyMatches.length < 2) return;
       const firstIdx = line.search(MONEY_RE);
+      const hasCode = /^\d{6,10}\s/.test(line.trim());   // baris akun (ada kode rekening)
+      const isHeader = /:\s*$/.test(line.trim());        // baris subtotal grup (diakhiri ':')
       let namePart = line.substring(0, firstIdx).trim();
       namePart = namePart.replace(/^\d{6,10}\s+/, '').trim();
       namePart = namePart.replace(/[:\s]+$/, '').trim();
@@ -281,7 +288,7 @@
       const kanan = toNum(nums[nums.length - 1]);
       const tengah = nums.length >= 2 ? toNum(nums[nums.length - 2]) : null;
       const kiri = nums.length >= 3 ? toNum(nums[nums.length - 3]) : null;
-      rows.push({ name: namePart, kiri, tengah, kanan, idx });
+      rows.push({ name: namePart, kiri, tengah, kanan, idx, hasCode, isHeader });
     });
     return rows;
   }
@@ -290,6 +297,10 @@
     return allLines.findIndex(l => regex.test(l.trim()));
   }
 
+  // Aturan pencocokan nama akun di PDF (huruf besar semua):
+  //   '=NAMA'  -> nama harus persis sama
+  //   '~REGEX' -> cocok dengan regular expression (mis. kata utuh)
+  //   'TEKS'   -> nama mengandung teks tsb
   const BEBAN_TARGET_MAP = [
     ['Basil Hutang Bank', ['=BEBAN BAGI HASIL PIHAK III NON ANGGOTA']],
     ['Basil Sirela', ['=BEBAN BAGI HASIL SIMP.SUKARELA']],
@@ -303,12 +314,12 @@
     ['Alat Tulis Kantor', ['ALAT TULIS KANTOR']],
     ['Rumah Tangga Kantor', ['RUMAH TANGGA KANTOR']],
     ['Barang Cetakan', ['BARANG CETAKAN']],
-    ['PAM dan Air Minum', ['PAM']],
+    ['PAM dan Air Minum', ['~\\bPAM\\b']],
     ['Dinas/Operasional', ['DINAS']],
     ['Fee Komisi Kredit', ['KOMISI KREDIT']],
     ['Rapat', ['=BIAYA RAPAT']],
     ['Ultah', ['BIAYA ULTAH']],
-    ['Pendidikan', []],
+    ['Pendidikan', ['PENDIDIKAN', 'DIKLAT', 'PELATIHAN']],
     ['Hadiah Tabungan', ['HADIAH TABUNGAN']],
     ['Hadiah Pembiayaan', ['HADIAH PEMBIAYAAN']],
     ['Biaya Pefindo', ['PEFINDO']],
@@ -318,9 +329,9 @@
     ['INSENTIF', ['INSENTIF']],
     ['JAMSOSTEK', ['JAMSOSTEK']],
     ['LEMBUR', ['LEMBUR']],
-    ['THR', ['THR']],
-    ['PESANGON', []],
-    ['Perawatan Gedung', []],
+    ['THR', ['~\\bTHR\\b']],
+    ['PESANGON', ['PESANGON']],
+    ['Perawatan Gedung', ['PERAWATAN GEDUNG', 'PEMELIHARAAN GEDUNG']],
     ['Perawatan Kendaraan', ['PERAWATAN KENDARAAN']],
     ['Perawatan Komputer dan Printer', ['PERAWATAN KOMPUTER']],
     ['Perawatan AC', ['PERAWATAN AC']],
@@ -328,7 +339,7 @@
     ['Peny Gedung/Sewa Gedung', ['PENYUSUTAN SEWA GEDUNG']],
     ['Peny Inventaris', ['PENYUSUTAN INVENTARIS']],
     ['Peny Perlengkapan', ['PENYUSUTAN PERLENGKAPAN']],
-    ['Peny Pra Pembuka', []],
+    ['Peny Pra Pembuka', ['PRA PEMBUKA', 'PRA OPERASI', 'PRAOPERASI']],
     ['Peny Renovasi Gedung', ['PENYUSUTAN RENOVASI']],
     ['Sewa/Leasing', ['=BEBAN SEWA']],
     ['PROMOSI', ['=BEBAN PROMOSI']],
@@ -336,11 +347,11 @@
     ['Pajak Kendaraan', ['=BY - PAJAK KENDARAAN']],
     ['Pajak Pasal 25', ['PASAL 25']],
     ['Pajak Pasal 21 & 23', ['PASAL 21']],
-    ['Pajak pasal 29', []],
-    ['Pajak Reklame', ['PAJAK REKLAME']],
-    ['Kerugian Penjualan Aktiva', []],
+    ['Pajak pasal 29', ['PASAL 29']],
+    ['Pajak Reklame', ['REKLAME']],
+    ['Kerugian Penjualan Aktiva', ['KERUGIAN PENJUALAN', 'RUGI PENJUALAN', 'KERUGIAN AKTIVA']],
     ['SUMBANGAN', ['SUMBANGAN']],
-    ['RAT', []],
+    ['RAT', ['~\\bRAT\\b', 'RAPAT ANGGOTA TAHUNAN']],
     ['CRK/RESIKO KREDIT', ['RESIKO KREDIT']],
   ];
 
@@ -358,27 +369,36 @@
     return { tengah };
   }
 
-  function matchBebanValue(specs, bebanRawRows) {
+  function specMatches(spec, nameUpper) {
+    if (spec.startsWith('=')) return nameUpper === spec.slice(1);
+    if (spec.startsWith('~')) return new RegExp(spec.slice(1)).test(nameUpper);
+    return nameUpper.includes(spec);
+  }
+
+  function matchBebanValue(specs, bebanRawRows, matched) {
     let total = 0;
     specs.forEach(s => {
-      if (s.startsWith('=')) {
-        const target = s.slice(1);
-        bebanRawRows.forEach(r => { if (r.name.toUpperCase() === target) total += (r.tengah || 0); });
-      } else {
-        bebanRawRows.forEach(r => { if (r.name.toUpperCase().includes(s)) total += (r.tengah || 0); });
-      }
+      bebanRawRows.forEach(r => {
+        if (specMatches(s, r.name.toUpperCase())) {
+          total += (r.tengah || 0);
+          matched.add(r);
+        }
+      });
     });
     return total;
   }
 
   function buildOrderedBeban(bebanRawRows, insentifManagerRow) {
-    return BEBAN_TARGET_MAP.map(([label, specs]) => {
-      let value = matchBebanValue(specs, bebanRawRows);
+    const matched = new Set();
+    const list = BEBAN_TARGET_MAP.map(([label, specs]) => {
+      let value = matchBebanValue(specs, bebanRawRows, matched);
       if (label === 'INSENTIF') value += insentifManagerRow ? (insentifManagerRow.tengah || 0) : 0;
       return { name: label, tengah: value };
     });
+    // baris akun (berkode rekening) di PDF yang tidak masuk ke label manapun
+    const unmapped = bebanRawRows.filter(r => r.hasCode && !r.isHeader && !matched.has(r));
+    return { list, unmapped };
   }
-
 
   function sumWhere(rows, pred) {
     return rows.filter(pred).reduce((acc, r) => acc + (r.tengah || 0), 0);
@@ -391,14 +411,16 @@
     const penaltyKeys = ['PYNALTI SIMP BERJANGKA', 'ADMINISTRASI SIMPANAN', 'TUTUP REKENING', 'PPOB ABS', 'FEE TRANSFER VIA PG'];
     const penalty = sumWhere(rows, r => penaltyKeys.some(k => r.name.toUpperCase().includes(k)));
     const nonOperLain = sumWhere(rows, r => r.name.toUpperCase() === 'PENDAPATAN LAINNYA');
+    const hapusBuku = sumWhere(rows, r => r.name.toUpperCase().includes('HAPUS BUKU'));
+    const basilAkaPusat = sumWhere(rows, r => r.name.toUpperCase() === 'PENDAPATAN BAGI HASIL AKA PUSAT');
 
     const pendapatan = [
       { label: 'Nisbah Pembiayaan', value: nisbahPembiayaan },
       { label: 'Provisi', value: provisi },
       { label: 'PPJ', value: ppj },
       { label: 'Penalty, Adm Simp, Gnti Bk, Ttp Rek, dll', value: penalty },
-      { label: 'Nisbah Hapus Buku', value: null },
-      { label: 'Basil AKA Pusat', value: null },
+      { label: 'Nisbah Hapus Buku', value: hapusBuku },
+      { label: 'Basil AKA Pusat', value: basilAkaPusat },
       { label: 'Non Operasional Lainnya', value: nonOperLain },
     ];
 
@@ -408,7 +430,7 @@
     const bebanRawRows = (bebanStart > -1 && bebanEnd > bebanStart)
       ? rows.filter(r => r.idx > bebanStart && r.idx < bebanEnd)
       : [];
-    const beban = buildOrderedBeban(bebanRawRows, insentifManagerRow);
+    const { list: beban, unmapped } = buildOrderedBeban(bebanRawRows, insentifManagerRow);
 
     const totalPendapatanRow = rows.find(r => r.name.toUpperCase().includes('TOTAL PENDAPATAN'));
     const totalBiayaRow = rows.find(r => r.name.toUpperCase().includes('TOTAL BIAYA'));
@@ -419,7 +441,7 @@
       { label: 'SHU NETT. (SHU BULAN INI)', value: shuNettRow ? shuNettRow.tengah : null },
     ];
 
-    return { pendapatan, beban, total, bebanFound: bebanRawRows.length };
+    return { pendapatan, beban, total, bebanFound: bebanRawRows.length, unmapped };
   }
 
   function renderPendapatan(list) {
@@ -459,6 +481,14 @@
     document.getElementById('cardTotal').classList.remove('hidden');
   }
 
+  function renderUnmapped(unmapped) {
+    if (!unmapped.length) { unmappedEl.classList.add('hidden'); unmappedEl.innerHTML = ''; return; }
+    unmappedEl.innerHTML = '<b>Akun di PDF yang belum terbaca ke tabel Beban (' + unmapped.length + '):</b><br>' +
+      unmapped.map(r => '• ' + escapeHtml(r.name) + ' — ' + fmtID(r.tengah)).join('<br>') +
+      '<br><i>Tambahkan ke BEBAN_TARGET_MAP agar ikut terbaca.</i>';
+    unmappedEl.classList.remove('hidden');
+  }
+
   document.getElementById('copyPendapatan').addEventListener('click', async () => {
     if (!lastPendapatan) return;
     const text = lastPendapatan.map(it => it.value === null ? '0' : String(Math.round(it.value))).join('\n');
@@ -481,10 +511,11 @@
       const allLines = await extractLines(selectedFile);
       const rows = parseRows(allLines);
       if (!rows.length) throw new Error('Tidak ada baris data yang terbaca -- pastikan PDF berisi teks (bukan hasil scan).');
-      const { pendapatan, beban, total, bebanFound } = classify(allLines, rows);
+      const { pendapatan, beban, total, bebanFound, unmapped } = classify(allLines, rows);
       renderPendapatan(pendapatan);
       renderBeban(beban);
       renderTotal(total);
+      renderUnmapped(unmapped);
       statusEl.textContent = bebanFound
         ? 'Selesai. ' + rows.length + ' baris data terbaca, ' + bebanFound + ' baris Beban Operasional ditemukan.'
         : 'PERHATIAN: baris Beban Operasional tidak ditemukan (penanda "BEBAN OPERASIONAL" / "TOTAL BIAYA" tidak terbaca). Nilai beban di bawah belum valid.';
