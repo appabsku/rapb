@@ -243,7 +243,7 @@
       const content = await page.getTextContent();
       const items = content.items
         .map(it => ({ text: it.str, x: it.transform[4], y: it.transform[5] }))
-        .filter(it => it.text && it.text.trim().length > 0);
+        .filter(it => it.text && it.text.trim().length > 0 && !/^[_\s]+$/.test(it.text));
       items.sort((a, b) => (b.y - a.y) || (a.x - b.x));
       const Y_TOL = 3;
       let currentLine = null; const lines = [];
@@ -296,7 +296,7 @@
     ['Basil Berjangka', ['=BEBAN BAGI HASIL SIMP.BERJANGKA']],
     ['SUBSIDI INDUK', ['=BY. SUBSIDI INDUK']],
     ['Basil AKP (Modal Induk)', ['=BY - BAGI HASIL HUTANG MODAL IND']],
-    ['Seragam', []],
+    ['Seragam', ['SERAGAM']],
     ['Bingkisan Lebaran', ['BINGKISAN LEBARAN']],
     ['Listrik', ['=BIAYA LISTRIK']],
     ['Telepon', ['=BIAYA TELEPON']],
@@ -307,7 +307,7 @@
     ['Dinas/Operasional', ['DINAS']],
     ['Fee Komisi Kredit', ['KOMISI KREDIT']],
     ['Rapat', ['=BIAYA RAPAT']],
-    ['Ultah', []],
+    ['Ultah', ['BIAYA ULTAH']],
     ['Pendidikan', []],
     ['Hadiah Tabungan', ['HADIAH TABUNGAN']],
     ['Hadiah Pembiayaan', ['HADIAH PEMBIAYAAN']],
@@ -337,7 +337,7 @@
     ['Pajak Pasal 25', ['PASAL 25']],
     ['Pajak Pasal 21 & 23', ['PASAL 21']],
     ['Pajak pasal 29', []],
-    ['Pajak Reklame', []],
+    ['Pajak Reklame', ['PAJAK REKLAME']],
     ['Kerugian Penjualan Aktiva', []],
     ['SUMBANGAN', ['SUMBANGAN']],
     ['RAT', []],
@@ -402,8 +402,8 @@
       { label: 'Non Operasional Lainnya', value: nonOperLain },
     ];
 
-    const bebanStart = findLineIdx(allLines, /^BEBAN OPERASIONAL$/i);
-    const bebanEnd = findLineIdx(allLines, /^TOTAL BIAYA/i);
+    const bebanStart = findLineIdx(allLines, /^[_\s]*BEBAN OPERASIONAL$/i);
+    const bebanEnd = findLineIdx(allLines, /^[_\s]*TOTAL BIAYA/i);
     const insentifManagerRow = extractLabeledLine(allLines, /INSENTIF MANAGER/i);
     const bebanRawRows = (bebanStart > -1 && bebanEnd > bebanStart)
       ? rows.filter(r => r.idx > bebanStart && r.idx < bebanEnd)
@@ -419,7 +419,7 @@
       { label: 'SHU NETT. (SHU BULAN INI)', value: shuNettRow ? shuNettRow.tengah : null },
     ];
 
-    return { pendapatan, beban, total };
+    return { pendapatan, beban, total, bebanFound: bebanRawRows.length };
   }
 
   function renderPendapatan(list) {
@@ -481,11 +481,13 @@
       const allLines = await extractLines(selectedFile);
       const rows = parseRows(allLines);
       if (!rows.length) throw new Error('Tidak ada baris data yang terbaca -- pastikan PDF berisi teks (bukan hasil scan).');
-      const { pendapatan, beban, total } = classify(allLines, rows);
+      const { pendapatan, beban, total, bebanFound } = classify(allLines, rows);
       renderPendapatan(pendapatan);
       renderBeban(beban);
       renderTotal(total);
-      statusEl.textContent = 'Selesai. ' + rows.length + ' baris data terbaca, ' + beban.length + ' baris Beban Operasional ditemukan.';
+      statusEl.textContent = bebanFound
+        ? 'Selesai. ' + rows.length + ' baris data terbaca, ' + bebanFound + ' baris Beban Operasional ditemukan.'
+        : 'PERHATIAN: baris Beban Operasional tidak ditemukan (penanda "BEBAN OPERASIONAL" / "TOTAL BIAYA" tidak terbaca). Nilai beban di bawah belum valid.';
     } catch (err) {
       statusEl.textContent = 'Gagal: ' + err.message;
     } finally {
